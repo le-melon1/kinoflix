@@ -57,7 +57,10 @@ export async function findStreams(item, sources, signal) {
   const results = await Promise.allSettled(wanted.map(async source => {
     const request = new AbortController();
     const cancel = () => request.abort();
-    const timer = setTimeout(cancel, source.timeoutMs ?? (source.id === 'trailer' ? 18000 : 8000));
+    const timer = setTimeout(
+      cancel,
+      source.timeoutMs ?? (source.id === 'trailer' ? 18000 : source.id === 'torrents' ? 11000 : 8000)
+    );
     signal.addEventListener('abort', cancel, { once: true });
     try {
       signal.throwIfAborted();

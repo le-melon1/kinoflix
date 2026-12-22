@@ -857,31 +857,30 @@ def find_torrents(params: dict[str, str]) -> list[dict[str, Any]]:
             if mag and mag not in seen_magnets:
                 seen_magnets.add(mag)
                 all_rows.append(r)
+        if len(all_rows) >= 15:
+            break
 
-    by_tier: dict[int, list[tuple[tuple[int, int, int, int, int], dict[str, Any]]]] = {
+    by_tier: dict[int, list[tuple[tuple[int, int, int, int, int, int, int], dict[str, Any], list[str]]]] = {
         1080: [],
         1440: [],
         2160: [],
     }
     for r in all_rows:
         sid = int(r.get("sid") or 0)
-        if sid < 3:
+        if sid < 1:
             continue
         t = r.get("title") or ""
         t_up = t.upper()
-        # Skip camrips / telesyncs / telecines — they are not real 1080p and often stall.
-        if re.search(r"\b(CAMRIP|HDCAM|CAM|TS|TELESYNC|TELECINE|TC|SCR|SCREENER|WORKPRINT)\b", t_up):
-            continue
         q_num = int(r.get("quality") or 0)
         if q_num == 2160 or any(k in t_up for k in ("2160P", "4K", "UHD")):
             tier = 2160
         elif q_num == 1440 or "1440P" in t_up or re.search(r"\b2K\b", t_up):
             tier = 1440
-        elif q_num == 1080 or "1080P" in t_up or "1080I" in t_up:
+        elif q_num == 1080 or "1080P" in t_up or "1080I" in t_up or "1O8OP" in t_up:
             tier = 1080
         else:
             continue
-        # Skip raw Blu-ray discs / 3D / huge remuxes that buffer slowly.
+        # Skip raw Blu-ray discs / 3D that cannot stream cleanly.
         if any(bad in t_up for bad in ("BDMV", "ISO", "3D", "HALF-OU", "HALF-SBS")):
             continue
         nt = _norm_title(t)
@@ -908,6 +907,21 @@ def find_torrents(params: dict[str, str]) -> list[dict[str, Any]]:
         if not title_ok:
             continue
 
+        # Detect release defects instead of hiding them: sort clean/healthy releases first,
+        # and label defective ones clearly in voice if they are the only option.
+        defects: list[str] = []
+        is_sound_ts = bool(re.search(r"ЗВУК\s*(?:С\s*)?TS\b|LINE\b", t_up))
+        is_cam_video = bool(
+            re.search(r"\b(CAMRIP|HDCAM|CAM|TELESYNC|TELECINE|SCREENER|WORKPRINT)\b", t_up)
+            or (not is_sound_ts and re.search(r"\b(TS|TC|SCR)\b", t_up))
+        )
+        if is_cam_video:
+            defects.append("экранка")
+        elif is_sound_ts:
+            defects.append("звук с TS")
+        if sid < 3:
+            defects.append("мало сидов")
+
         size_gb = (r.get("size") or 0) / 1e9
         is_h264 = not any(c in t_up for c in ("AV1", "HEVC", "X265", "H265", "H.265", "10BIT", "10-BIT"))
         is_remux = "REMUX" in t_up
@@ -916,13 +930,16 @@ def find_torrents(params: dict[str, str]) -> list[dict[str, Any]]:
         tracker = (r.get("tracker") or "").lower()
         tracker_rank = 0 if tracker in ("rutracker", "kinozal", "rutor", "megapeer") else 1
         rank = (
+            1 if is_cam_video else 0,
+            1 if sid < 3 else 0,
+            1 if is_sound_ts else 0,
             0 if is_h264 else 1,
             0 if not is_remux else 1,
             0 if is_good_size else 1,
             tracker_rank,
             -sid,
         )
-        by_tier[tier].append((rank, r))
+        by_tier[tier].append((rank, r, defects))
 
     tier_dims = {
         # Advertise 1919x1079 (still qualityTier 1080!) so direct online 1920x1080 (Collaps/RUTUBE)
@@ -936,8 +953,8 @@ def find_torrents(params: dict[str, str]) -> list[dict[str, Any]]:
         bucket = by_tier[tier]
         if not bucket:
             continue
-        bucket.sort(key=lambda pair: pair[0])
-        _, pick = bucket[0]
+        bucket.sort(key=lambda entry: entry[0])
+        _, pick, defects = bucket[0]
         mag = pick["magnet"]
         ih_m = re.search(r"btih:([0-9a-fA-F]{32,40})", mag, re.I)
         ih = ih_m.group(1).lower() if ih_m else "torr"
@@ -955,6 +972,7 @@ def find_torrents(params: dict[str, str]) -> list[dict[str, Any]]:
         )
         w, h = tier_dims[tier]
         size_txt = f", {size_gb:.1f} ГБ" if size_gb >= 0.1 else ""
+        defect_txt = f" · ⚠️ {', '.join(defects)}" if defects else ""
         streams.append(
             {
                 "mediaKey": media_key,
@@ -963,7 +981,7 @@ def find_torrents(params: dict[str, str]) -> list[dict[str, Any]]:
                 "width": w,
                 "height": h,
                 "language": "ru",
-                "voice": f"{tracker} ({sid} сид.{size_txt})",
+                "voice": f"{tracker} ({sid} сид.{size_txt}){defect_txt}",
                 "edition": f"torr:{ih}:s{season}e{episode}:{tier}",
             }
         )

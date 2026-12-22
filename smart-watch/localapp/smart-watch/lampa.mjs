@@ -195,7 +195,10 @@ function uniqueSourceCount(candidates) {
 function buildQualityMap(candidates) {
   const quality = {};
   for (const entry of listSourceOptions(candidates)) {
-    let label = `${entry.name} · ${tierLabel(entry.tier)}`;
+    const defectTag = entry.voice && entry.voice.includes('⚠️')
+      ? ` · ${entry.voice.slice(entry.voice.indexOf('⚠️')).trim()}`
+      : '';
+    let label = `${entry.name} · ${tierLabel(entry.tier)}${defectTag}`;
     if (quality[label]) label = `${label} · ${entry.voice}`;
     quality[label] = entry.url;
   }
@@ -537,9 +540,12 @@ function install() {
       const best = candidates[0];
       if (best && isTorrentUrl(best.url) && qualityTier(best.width, best.height) === 1080) {
         const quickFallback = candidates.find(c => c?.url && !isTorrentUrl(c.url));
+        const hasDefect = Boolean(best.voice && best.voice.includes('⚠️'));
         if (quickFallback) {
           initialPreferred = quickFallback.url;
-          pendingTorrentUpgrade = { torrent1080: best, quickFallback };
+          if (!hasDefect) {
+            pendingTorrentUpgrade = { torrent1080: best, quickFallback };
+          }
         }
       }
     }
