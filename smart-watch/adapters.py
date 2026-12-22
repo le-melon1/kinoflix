@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+from pathlib import Path
 import re
 import shutil
 import subprocess
@@ -13,6 +14,8 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from typing import Any
+
+_NO_WIN = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 USER_AGENT_WEB = (
     "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
@@ -775,12 +778,23 @@ def _jacred_query(q: str) -> list[dict[str, Any]]:
     if hit:
         return cached
     url = JACRED_API + urllib.parse.quote(q)
-    for extra in (["--interface", "en0"], []):
+    if os.name == "nt":
+        try:
+            out = _http_get(url, headers={"User-Agent": USER_AGENT_WEB, "Accept": "application/json"}, timeout=5.5)
+            data = json.loads(out)
+            if isinstance(data, list):
+                return _cache_set(cache_key, data)
+        except Exception:
+            pass
+    curl_bin = _find_bin("curl")
+    attempts = ([],) if os.name == "nt" else (["--interface", "en0"], [])
+    for extra in attempts:
         try:
             out = subprocess.check_output(
-                ["curl", "-sS", "--max-time", "5", "-A", USER_AGENT_WEB, *extra, url],
+                [curl_bin, "-sS", "--max-time", "5", "-A", USER_AGENT_WEB, *extra, url],
                 text=True,
                 stderr=subprocess.DEVNULL,
+                creationflags=_NO_WIN,
             )
             data = json.loads(out)
             if isinstance(data, list):
@@ -987,14 +1001,18 @@ def _find_filmix_trailer(media_key: str, kind: str, title: str, orig_title: str,
 
 
 def _find_bin(name: str) -> str:
-    found = shutil.which(name)
+    exe = f"{name}.exe" if os.name == "nt" and not name.lower().endswith(".exe") else name
+    local = Path(__file__).parent / "bin" / exe
+    if local.is_file():
+        return str(local)
+    found = shutil.which(exe) or shutil.which(name)
     if found:
         return found
     for prefix in ("/opt/homebrew/bin", "/usr/local/bin", "/usr/bin"):
-        cand = os.path.join(prefix, name)
+        cand = os.path.join(prefix, exe)
         if os.path.isfile(cand) and os.access(cand, os.X_OK):
             return cand
-    return name
+    return exe
 
 
 def _find_youtube_trailer(
@@ -1026,7 +1044,9 @@ def _find_youtube_trailer(
             target,
         ]
         try:
-            out = subprocess.check_output(cmd, timeout=11, stderr=subprocess.DEVNULL).decode("utf-8", "replace")
+            out = subprocess.check_output(
+                cmd, timeout=11, stderr=subprocess.DEVNULL, creationflags=_NO_WIN
+            ).decode("utf-8", "replace")
             data = json.loads(out)
             entries = data.get("entries") if isinstance(data, dict) else None
             vid = entries[0] if entries else data

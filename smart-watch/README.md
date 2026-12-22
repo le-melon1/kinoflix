@@ -80,6 +80,23 @@
 
 ---
 
+## Сборка одного `.exe` для Windows («из коробки»)
+
+Скрипт [`build_windows_exe.sh`](build_windows_exe.sh) собирает на macOS единый автономный Windows x64 установщик/лаунчер **`Lampa-SmartWatch-Windows-x64.exe`** без прав администратора (`RequestExecutionLevel user`):
+
+```bash
+./smart-watch/build_windows_exe.sh
+```
+
+Внутри уже встроено всё необходимое:
+- Lampa Desktop `1.9.0` (Windows x64) с пропатченным `app.asar` ([`lampa_win_patch.js`](lampa_win_patch.js));
+- встроенный портативный Python 3.12 (`embed-amd64`), `TorrServer.exe`, `ffmpeg.exe`, `ffprobe.exe`, `yt-dlp.exe`;
+- автозапуск и автозавершение бэкенда вместе с `Lampa.exe` (скрыто, без окон консоли и без фоновых процессов).
+
+При запуске `.exe` на Windows он сам тихо распаковывается в `%LOCALAPPDATA%\Lampa-SmartWatch`, создаёт ярлык **Lampa** на Рабочем столе и сразу открывает приложение.
+
+---
+
 ## Что можно добавить дальше
 
 - **Filmix PRO**: передать `FILMIX_TOKEN` в окружение для открытия 1080p/4K в Filmix.

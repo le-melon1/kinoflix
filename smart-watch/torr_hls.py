@@ -11,6 +11,8 @@ import re
 import shutil
 import socket
 import subprocess
+import sys
+import tempfile
 import threading
 import time
 import urllib.parse
@@ -20,10 +22,15 @@ from typing import Any
 
 TORRSERVER_PORT = 8090
 TORRSERVER_URL = f"http://127.0.0.1:{TORRSERVER_PORT}"
-TORRSERVER_BIN = Path(__file__).parent / "bin" / "TorrServer"
-TORRSERVER_DATA = Path(os.path.expanduser("~/.config/kinoflix/torrserver"))
+TORRSERVER_BIN = Path(__file__).parent / "bin" / ("TorrServer.exe" if os.name == "nt" else "TorrServer")
+TORRSERVER_DATA = (
+    Path(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~")) / "Lampa-SmartWatch" / "torrserver"
+    if os.name == "nt"
+    else Path(os.path.expanduser("~/.config/kinoflix/torrserver"))
+)
 VIDEO_EXTS = (".mkv", ".mp4", ".avi", ".ts", ".m4v", ".mov")
 SEG_SECONDS = 6
+_NO_WIN = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 _ts_proc: subprocess.Popen[bytes] | None = None
 _ts_lock = threading.Lock()
@@ -36,14 +43,18 @@ _SEG_CACHE_MAX = 6
 
 
 def _find_bin(name: str) -> str:
-    found = shutil.which(name)
+    exe = f"{name}.exe" if os.name == "nt" and not name.lower().endswith(".exe") else name
+    local = Path(__file__).parent / "bin" / exe
+    if local.is_file():
+        return str(local)
+    found = shutil.which(exe) or shutil.which(name)
     if found:
         return found
     for prefix in ("/opt/homebrew/bin", "/usr/local/bin", "/usr/bin"):
-        cand = os.path.join(prefix, name)
+        cand = os.path.join(prefix, exe)
         if os.path.isfile(cand) and os.access(cand, os.X_OK):
             return cand
-    return name
+    return exe
 
 
 def _is_port_open(port: int) -> bool:
@@ -79,11 +90,13 @@ def ensure_torrserver() -> bool:
         if not TORRSERVER_BIN.is_file():
             return False
         TORRSERVER_DATA.mkdir(parents=True, exist_ok=True)
-        log_file = open("/tmp/smart_watch_torrserver.log", "ab")
+        log_path = Path(tempfile.gettempdir()) / "smart_watch_torrserver.log"
+        log_file = open(log_path, "ab")
         _ts_proc = subprocess.Popen(
             [str(TORRSERVER_BIN), "-d", str(TORRSERVER_DATA), "-p", str(TORRSERVER_PORT)],
             stdout=log_file,
             stderr=subprocess.STDOUT,
+            creationflags=_NO_WIN,
         )
         for _ in range(30):
             if _is_port_open(TORRSERVER_PORT):
@@ -182,6 +195,7 @@ def resolve_torrent_media(magnet: str, kind: str, season: int, episode: int) -> 
             stream_url,
         ],
         timeout=14,
+        creationflags=_NO_WIN,
     )
     probe = json.loads(probe_raw.decode("utf-8", "replace"))
     duration = float((probe.get("format") or {}).get("duration") or 0)
@@ -270,8 +284,10 @@ def render_ts_segment(
         cmd += ["-map", f"0:{audio_idx}"]
     if vc == "h264":
         cmd += ["-c:v", "copy"]
-    else:
+    elif sys.platform == "darwin":
         cmd += ["-c:v", "h264_videotoolbox", "-b:v", "14M", "-pix_fmt", "yuv420p"]
+    else:
+        cmd += ["-c:v", "libx264", "-preset", "ultrafast", "-crf", "23", "-pix_fmt", "yuv420p"]
     if audio_idx >= 0:
         cmd += ["-c:a", "aac", "-ac", "2", "-b:a", "192k"]
     cmd += [
@@ -282,12 +298,12 @@ def render_ts_segment(
         "pipe:1",
     ]
     try:
-        data = subprocess.check_output(cmd, timeout=22)
+        data = subprocess.check_output(cmd, timeout=22, creationflags=_NO_WIN)
     except Exception:
         if vc != "h264" and "h264_videotoolbox" in cmd:
             i = cmd.index("h264_videotoolbox")
             cmd[i : i + 3] = ["libx264", "-preset", "ultrafast", "-crf", "23"]
-            data = subprocess.check_output(cmd, timeout=28)
+            data = subprocess.check_output(cmd, timeout=28, creationflags=_NO_WIN)
         else:
             raise
     if data:
