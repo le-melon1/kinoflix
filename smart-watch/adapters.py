@@ -851,10 +851,13 @@ def find_torrents(params: dict[str, str]) -> list[dict[str, Any]]:
     }
     for r in all_rows:
         sid = int(r.get("sid") or 0)
-        if sid < 1:
+        if sid < 3:
             continue
         t = r.get("title") or ""
         t_up = t.upper()
+        # Skip camrips / telesyncs / telecines — they are not real 1080p and often stall.
+        if re.search(r"\b(CAMRIP|HDCAM|CAM|TS|TELESYNC|TELECINE|TC|SCR|SCREENER|WORKPRINT)\b", t_up):
+            continue
         q_num = int(r.get("quality") or 0)
         if q_num == 2160 or any(k in t_up for k in ("2160P", "4K", "UHD")):
             tier = 2160
