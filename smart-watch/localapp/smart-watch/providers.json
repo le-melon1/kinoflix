@@ -1,0 +1,27 @@
+[
+  {
+    "id": "collaps",
+    "name": "Collaps",
+    "endpoint": "/api/providers/collaps"
+  },
+  {
+    "id": "rutube",
+    "name": "RUTUBE (Официально)",
+    "endpoint": "/api/providers/rutube"
+  },
+  {
+    "id": "anilibria",
+    "name": "AniLibria",
+    "endpoint": "/api/providers/anilibria"
+  },
+  {
+    "id": "torrents",
+    "name": "Торренты 1080p",
+    "endpoint": "/api/providers/torrents"
+  },
+  {
+    "id": "filmix",
+    "name": "Filmix",
+    "endpoint": "/api/providers/filmix"
+  }
+]
